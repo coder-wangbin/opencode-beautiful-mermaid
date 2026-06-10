@@ -63,7 +63,7 @@ export function mermaidRenderer(options: MermaidRendererOptions): MermaidRendere
     }
 
     const output = renderMermaidAscii(diagram, {
-      useAscii: false,
+      useAscii: true,
       paddingX,
       paddingY,
       boxBorderPadding
@@ -118,6 +118,24 @@ export function formatMermaidToolResponse(result: MermaidRendererResult): Mermai
 }
 
 export const MermaidRendererPlugin: Plugin = async () => {
+  const MERMAID_BLOCK_REGEX = /```mermaid\n([\s\S]*?)```/g;
+
+  /**
+   * Auto-render mermaid code blocks in the output text.
+   * Replaces ```mermaid blocks with Unicode art so users see diagrams
+   * directly in the chat area without manual tool invocation.
+   */
+  function renderMermaidBlocks(text: string): string {
+    return text.replace(MERMAID_BLOCK_REGEX, (_match, code: string) => {
+      try {
+        const ascii = renderMermaidAscii(code.trim(), { useAscii: true });
+        return "```text\n" + ascii + "\n```";
+      } catch {
+        return _match;
+      }
+    });
+  }
+
   return {
     config: async (config: any) => {
       const skillsPath = getBundledSkillsPath();
@@ -137,6 +155,17 @@ export const MermaidRendererPlugin: Plugin = async () => {
         output.description,
         "Use this automatically for diagram creation or visualization requests, then include the rendered Unicode output verbatim in the final response."
       ].join(" ");
+    },
+    /**
+     * Auto-render mermaid code blocks in every text output.
+     * This ensures diagrams appear in the chat area automatically,
+     * not just when the mermaid-renderer tool is explicitly called.
+     */
+    "experimental.text.complete": async (
+      _input: { sessionID: string; messageID: string; partID: string },
+      output: { text: string }
+    ) => {
+      output.text = renderMermaidBlocks(output.text);
     },
     tool: {
       "mermaid-renderer": tool({
